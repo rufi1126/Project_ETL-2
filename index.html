@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ETL Pipeline - Cloud Database Dashboard</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght=400;500;600;700&display=swap');
+        
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            padding: 2rem;
+            line-height: 1.5;
+        }
+        .container { max-width: 1300px; margin: 0 auto; }
+        
+        /* Header Style */
+        .main-header {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            border: 1px solid #334155;
+            padding: 2rem;
+            border-radius: 16px;
+            margin-bottom: 2rem;
+        }
+        .main-header h1 { font-size: 1.8rem; color: #3b82f6; margin-bottom: 0.5rem; }
+        .main-header p { color: #94a3b8; }
+        .badge { background-color: #10b981; color: #042f1a; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; }
+
+        /* 🆕 STYLING KOTAK UPLOAD DATA BARU */
+        .upload-panel { 
+            background-color: #1e293b; 
+            border: 1px dashed #3b82f6; 
+            padding: 1.5rem; 
+            border-radius: 12px; 
+            margin-bottom: 1.5rem; 
+            display: flex; 
+            gap: 15px; 
+            align-items: center; 
+            justify-content: space-between;
+            flex-wrap: wrap;
+        }
+        .file-input { 
+            background: #0f172a; 
+            border: 1px solid #475569; 
+            padding: 8px; 
+            border-radius: 8px; 
+            color: #cbd5e1; 
+            cursor: pointer; 
+        }
+        .btn-upload { 
+            background-color: #10b981; 
+            color: white; 
+            border: none; 
+            padding: 10px 20px; 
+            border-radius: 8px; 
+            font-weight: 600; 
+            cursor: pointer; 
+            transition: 0.2s; 
+        }
+        .btn-upload:hover { background-color: #059669; }
+
+        /* Control Panel */
+        .control-panel {
+            background-color: #1e293b; border: 1px solid #334155;
+            padding: 1.2rem; border-radius: 12px; margin-bottom: 1.5rem;
+            display: flex; gap: 15px; flex-wrap: wrap; align-items: center;
+        }
+        .search-box, .filter-box {
+            background-color: #0f172a; border: 1px solid #475569; color: #f8fafc;
+            padding: 10px 16px; border-radius: 8px; font-size: 0.95rem; outline: none;
+        }
+        .search-box { flex: 1; min-width: 250px; }
+        .search-box:focus, .filter-box:focus { border-color: #3b82f6; }
+
+        /* Table Style */
+        .table-container {
+            background-color: #1e293b; border: 1px solid #334155;
+            border-radius: 12px; overflow-x: auto;
+        }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.95rem; }
+        th {
+            background-color: #0f172a; color: #3b82f6; font-weight: 600;
+            padding: 14px 18px; border-bottom: 2px solid #334155; text-transform: uppercase; font-size: 0.8rem;
+        }
+        td { padding: 12px 18px; border-bottom: 1px solid #334155; color: #cbd5e1; }
+        tr:hover td { background-color: #24334d; color: #f8fafc; }
+
+        /* Loading State */
+        .loading-box { padding: 4rem; text-align: center; background-color: #1e293b; border: 1px solid #334155; border-radius: 12px; }
+        .spinner { width: 40px; height: 40px; border: 4px solid rgba(59, 130, 246, 0.1); border-left-color: #3b82f6; border-radius: 50%; margin: 0 auto 1rem; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="main-header">
+            <h1>🛒 E-Commerce Cloud Database System <span class="badge">Online Real-Time</span></h1>
+            <p>Data Engineering Upgrade Target: Menampilkan data transaksi secara online langsung dari Cloud Google Sheets backend via API Service .</p>
+        </div>
+
+        <div class="upload-panel">
+            <div>
+                <h3 style="color: #3b82f6; margin-bottom: 5px;">📤 Upload Dataset Baru (.csv)</h3>
+                <p style="color: #94a3b8; font-size: 0.85rem;">Pilih file CSV dataset untuk otomatis di-generate menjadi tab baru di Cloud Google Sheets.</p>
+            </div>
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <input type="file" id="csv-file-input" accept=".csv" class="file-input">
+                <button onclick="uploadCSVManual()" class="btn-upload">Upload ke Sheets</button>
+            </div>
+        </div>
+
+        <div class="control-panel" id="controls" style="display: none;">
+            <input type="text" id="search-input" class="search-box" placeholder="Cari berdasarkan nama produk, ID transaksi, atau kategori...">
+            <select id="city-filter" class="filter-box">
+                <option value="">✨ Semua Kota</option>
+            </select>
+        </div>
+
+        <div id="loader" class="loading-box">
+            <div class="spinner"></div>
+            <div style="color: #94a3b8;">Sedang memproses API & mengambil data dari cloud database...</div>
+        </div>
+
+        <div class="table-container" id="table-wrapper" style="display: none;">
+            <table>
+                <thead id="table-head"></thead>
+                <tbody id="table-body"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        // API URL resmi milik lu
+        const API_URL = "https://script.google.com/macros/s/AKfycbydl8d8T3-aJPSgqn1U-p5mCFM8ZelnlM2kREztFlzAGpAU9_pt7E2y3olWE6FcAMyD/exec";
+
+        let originalRows = [];
+        let tableHeaders = [];
+
+        async function loadCloudData() {
+            try {
+                const response = await fetch(API_URL);
+                const cloudData = await response.json();
+
+                const firstSheetName = Object.keys(cloudData)[0]; 
+                const targetSheetData = cloudData[firstSheetName];
+
+                if (!targetSheetData || targetSheetData.length === 0) {
+                    document.getElementById('loader').innerHTML = "<div style='color:#94a3b8;'>❌ Database kosong atau sheet tidak ditemukan.</div>";
+                    return;
+                }
+
+                tableHeaders = targetSheetData[0];
+                originalRows = targetSheetData.slice(1);
+
+                document.getElementById('loader').style.display = 'none';
+                document.getElementById('controls').style.display = 'flex';
+                document.getElementById('table-wrapper').style.display = 'block';
+
+                renderTableHeader(tableHeaders);
+                renderTableBody(originalRows);
+                populateCityFilter(originalRows, tableHeaders);
+
+                document.getElementById('search-input').addEventListener('input', applyFilters);
+                document.getElementById('city-filter').addEventListener('change', applyFilters);
+
+            } catch (error) {
+                document.getElementById('loader').innerHTML = `<div style='color:#ef4444;'>❌ Gagal terhubung ke Cloud API: ${error.message}</div>`;
+                console.error(error);
+            }
+        }
+
+        // 🆕 TAMBAHAN FUNGSI BARU: MENGIRIM FILE DATASET DAN MEMBUAT TAB BARU
+        function uploadCSVManual() {
+            const fileInput = document.getElementById('csv-file-input');
+            if (fileInput.files.length === 0) {
+                alert('Pilih file CSV-nya dulu bro!');
+                return;
+            }
+
+            const file = fileInput.files[0];
+            const fileName = file.name; // Mengambil nama file asli (misal: data_barang.csv)
+            const reader = new FileReader();
+
+            reader.onload = async function(e) {
+                const textContent = e.target.result;
+                
+                if(!confirm(`Apakah lu yakin mau mengunggah file "${fileName}" ini? Sistem cloud akan otomatis membuat tab baru di Google Sheets.`)) return;
+
+                try {
+                    // Kirim isi teks CSV beserta nama filenya ke fungsi doPost() Apps Script lewat metode POST
+                    await fetch(API_URL, {
+                        method: 'POST',
+                        mode: 'no-cors', // Menghindari pemblokiran CORS saat cross-origin upload
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            csvData: textContent,
+                            fileName: fileName
+                        })
+                    });
+
+                    alert(`File "${fileName}" sukses dikirim! Google Sheets sedang membuat tab baru di cloud. Halaman akan dimuat ulang.`);
+                    window.location.reload(); // Reload halaman untuk mendeteksi data ter-update
+
+                } catch (err) {
+                    alert('Gagal memproses file upload: ' + err.message);
+                }
+            };
+
+            reader.readAsText(file);
+        }
+
+        function renderTableHeader(headers) {
+            const headContainer = document.getElementById('table-head');
+            let html = '<tr>';
+            headers.forEach(header => {
+                html += `<th>${header.replace(/_/g, ' ')}</th>`;
+            });
+            html += '</tr>';
+            headContainer.innerHTML = html;
+        }
+
+        function renderTableBody(rows) {
+            const bodyContainer = document.getElementById('table-body');
+            let html = '';
+            
+            if (rows.length === 0) {
+                bodyContainer.innerHTML = `<tr><td colspan="${tableHeaders.length}" style="text-align:center; color:#94a3b8; padding: 2rem;">Tidak ada data yang cocok</td></tr>`;
+                return;
+            }
+
+            rows.forEach(row => {
+                html += '<tr>';
+                row.forEach(cell => {
+                    html += `<td>${cell}</td>`;
+                });
+                html += '</tr>';
+            });
+            bodyContainer.innerHTML = html;
+        }
+
+        function populateCityFilter(rows, headers) {
+            const cityIdx = headers.findIndex(h => String(h).toLowerCase().includes('kota') || String(h).toLowerCase().includes('city'));
+            if (cityIdx === -1) return;
+
+            const cities = new Set();
+            rows.forEach(row => {
+                if (row[cityIdx]) cities.add(String(row[cityIdx]).trim());
+            });
+
+            const filterDropdown = document.getElementById('city-filter');
+            // Reset dropdown content but keep default option
+            filterDropdown.innerHTML = '<option value="">✨ Semua Kota</option>';
+            cities.forEach(city => {
+                const option = document.createElement('option');
+                option.value = city;
+                option.textContent = city;
+                filterDropdown.appendChild(option);
+            });
+        }
+
+        function applyFilters() {
+            const keyword = document.getElementById('search-input').value.toLowerCase().trim();
+            const selectedCity = document.getElementById('city-filter').value;
+            
+            const cityIdx = tableHeaders.findIndex(h => String(h).toLowerCase().includes('kota') || String(h).toLowerCase().includes('city'));
+
+            const filteredRows = originalRows.filter(row => {
+                if (selectedCity && cityIdx !== -1 && String(row[cityIdx]).trim() !== selectedCity) {
+                    return false;
+                }
+                if (keyword) {
+                    return row.some(cell => String(cell).toLowerCase().includes(keyword));
+                }
+                return true;
+            });
+
+            renderTableBody(filteredRows);
+        }
+
+        window.addEventListener('DOMContentLoaded', loadCloudData);
+    </script>
+</body>
+</html>
